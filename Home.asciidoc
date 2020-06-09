@@ -1,0 +1,176 @@
+= Welcome to the Hokime wiki!
+
+== What is Hokime?
+
+Hokime is a new syntax for the Java language.
+It is a new way to express the Java Abstract Syntax Tree in
+a far more consistent manner than has been seen up to now.
+
+It is reminiscent of a Lisp. In that it uses parentheses; and,
+in fact, a subset of Clojure's edn notation. In fact a Hokime
+source _is_ data.
+
+"`Wait a mo...`", I hear you cry... "`Java's source is data...
+I can read it, print it, even compile it into something useful
+on occasion.`"
+
+Which is true. I guess. But what shape is it? Really?
+
+https://github.com/tim-brown/hokime/issues/1[#1 Rant about homoiconicity]
+
+== Why not just use (for example) Clojure?
+
+== Why did you start this project?
+
+I've always wanted to be able to trace mutability in Java.
+Doing so would involve being able to analyse a source tree;
+so the idea (and the frustration of not being able to do it
+simply) has been in my head for a long time. But...
+
+About three months ago, I wrote something like:
+[source,java]
+----
+x = someCollection.stream()
+        .map(e -> e.getSomething())
+        .collect(Collectors.toList());
+----
+In review, my colleague commented:
+
+"`Why don't you use our `Utils.mapValuesToList(someCollection, v -> v.getSomething())`?`"
+
+To which I thought... "`Yes, I could do that. But what about all the other occurrences
+of something like this?`"
+
+We have a function in:
+
+.Utils.java
+[source,java]
+----
+public <T, R> List<R> mapValuesToList(Collection<T> collection, Function<T, R> f) {
+    return collection.stream()
+        .map(f)
+        .collect(Collectors.toList());
+}
+----
+
+But given this source, I don't really have the means to look for uses of this pattern.
+
+== How could this situation have been improved?
+
+First, a little bit about me...
+I have worked previously with Lisp, specifically scheme,
+specifically^2^ http://racket-lang.org[Racket]. Before that,
+Prolog.
+
+It has always seemed natural to me that if I wanted to search
+my source code for a particular _structure_ I could. `grep`,
+of course is the first point of call; but for interesting stuff
+the source is there in a *data* structure. I still needed to
+write fancy code walkers, but never a parser. And never a parser
+that cared whether it was dealing with a particular token such as
+`if` -- unless it really wanted to care.
+
+Then Java I'm working on enormous project with tens of thousands of lines of
+code. *This* is where you really want to understand your code. But
+it lies in text source. You can parse it with JavaParser (Hokime does
+just that, to be fair)... but there are approximately 100 different
+classes representing the clause types.
+
+Back to...
+
+.Utils.java
+[source,java]
+----
+@HokimePattern <1>
+public <T, R> List<R> mapValuesToList(Collection<T> collection, Function<T, R> f) {
+    return collection.stream()
+        .map(f)
+        .collect(Collectors.toList());
+}
+----
+<1> Hint that we'll be looking for this in a search
+
+becomes
+.Utils.hokime
+[source,edn]
+----
+(method mapValuesToList {:@ (HokimePattern) :type int :generics {T Object} {R Object}}
+        ((collection {:type (Collection T)}) (f {:type (Function T R)}))
+    (return (.. <1>
+             collection
+             (stream)
+             (map f)
+             (collect (Collectors. toList)))))
+
+;; Extract the pattern (by replacing collection and f with unification variables)
+(.. ?1 (stream) (map ?2) (collect (Collectors. toList)))
+
+;; Establish that this is equivalent to:
+((Utils. mapValuesToList) ?1 ?2)
+
+;; And unify
+;; The above could be done almost entirely mechanically.
+;; (The annotation is only there to limit the search space).
+
+;; Manual rewriting (for a different kind of unification could
+;; expressions such as:
+(.. ?1 (stream) (map ?2) ?streamOps ... (collect (Collectors. toList)))
+;; equivalent
+((Utils. mapValuesToList2) ?1 ?2 (lambda (s) (.. s ?streamOps ...)))
+;; this is certainly something that Racket pattern matching should be able to handle!
+----
+<1> Method calling syntaxes borrowed from Clojure
+
+If I had my way, I'd like to say:
+
+. I'll annotate this as a pattern we're looking for
+. Walk the code, unifying this pattern whenever we see it
+. Report, or even rewrite this pattern.
+
+== What is this project?
+
+This project is to realise the vision above, by:
+
+* defining an s-expression-like syntax for Java
+* creating a parser and de-parser (I guess that's a compiler?) for the syntax
+* providing tools to support this
+** I'm thinking a database to store expressions in a consistent
+   way for querying of million-line projects would not go amiss
+
+Note that, unless we write _supporting_ tools, unification
+can rewriting to a unifiable expression are both well within the
+capabilities of a data-processing language such as Clojure (or
+Java 🤷); so getting a syntax that makes this easy is of paramount
+importance.
+
+== What is this project not?
+
+=== Hokime does not intend to provide new syntax for Java
+In the following sense... Hokime adds no new constructs or concepts
+to the Java language. It is simply a different serialisation of the
+AST. Ideally, any valid Java program will parse to Hokime, and back
+again.
+
+Exceptions that may be considered:
+* a value at the end of a method of the return type of the method
+  might be abbreviated (in _short form_ from `(return x)` to `x`)
+
+=== Hokime does not introduce any new paradigms
+As a consequence of being no different to Java; Hokime doesn't intend
+to suddenly make your code "`functional`". Not directly, anyway. Lisps
+try to make every expression have a value. And AFAICT it's an admission
+of defeat when they return _void_.
+
+That's not the case for Java. It revels in _Consumers_ (which turn your
+values into nothing but side-effect) and _Producers_ (which magic values
+into existence as a consequence of who knows what?)
+
+Hokime reluctantly fails to discourage such behaviour.
+
+Except, that it allows you to find it so much easier.
+So you can put it to bed once and for all.
+
+=== A macro language
+Again, Hokime will not provide macros. But pipelines or contributions may
+wish to do some kind of macro expansion. If this is the case, then we may
+want to standardise here.
