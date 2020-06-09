@@ -83,7 +83,7 @@ want to understand your code and have its structure at your fingertips.
 But it lies in text source. You could parse it with JavaParser (Hokime does
 just that, to be fair)... but there are approximately 100 different
 classes representing the clause types, so even with the AST represented
-in a Java object, your stuck with a bunch of complexity.
+in a Java object, you're stuck with a bunch of complexity.
 
 Let's go back to the "pattern" encapsulated in the utility.
 If I left an annotation in it -- as below -- I could hint to a tool that
