@@ -7,8 +7,8 @@ It is a new way to express the Java Abstract Syntax Tree in
 a far more consistent manner than has been seen up to now.
 
 It is reminiscent of a Lisp. In that it uses parentheses; and,
-in fact, a subset of Clojure's edn notation. In fact a Hokime
-source _is_ data.
+in fact, a subset of Clojure's EDN notation. *A Hokime source
+is data.*
 
 "`Wait a mo...`", I hear you cry... "`Java's source is data...
 I can read it, print it, even compile it into something useful
@@ -25,7 +25,8 @@ https://github.com/tim-brown/hokime/issues/1[#1 Rant about homoiconicity]
 I've always wanted to be able to trace mutability in Java.
 Doing so would involve being able to analyse a source tree;
 so the idea (and the frustration of not being able to do it
-simply) has been in my head for a long time. But...
+simply) has been in my head for a long time. But that's not
+what triggered this project...
 
 About three months ago, I wrote something like:
 [source,java]
@@ -34,14 +35,14 @@ x = someCollection.stream()
         .map(e -> e.getSomething())
         .collect(Collectors.toList());
 ----
-In review, my colleague commented:
+In the review, my colleague commented:
 
 "`Why don't you use our `Utils.mapValuesToList(someCollection, v -> v.getSomething())`?`"
 
-To which I thought... "`Yes, I could do that. But what about all the other occurrences
-of something like this?`"
+To which I thought... "`Yes, I could do that. But that's very specific to
+_this_ use. I'd love to find all the other occurrences of this pattern?`"
 
-We have a function in:
+This is the function my colleague was referring to:
 
 .Utils.java
 [source,java]
@@ -53,42 +54,64 @@ public <T, R> List<R> mapValuesToList(Collection<T> collection, Function<T, R> f
 }
 ----
 
-But given this source, I don't really have the means to look for uses of this pattern.
+You can get a feel for how you'd try to match it structurally.
+But given this source _text_, I don't really have the means to
+look for uses of this pattern.
 
 == How could this situation have been improved?
 
-First, a little bit about me...
+First, a little bit about me and my experience...
 I have worked previously with Lisp, specifically scheme,
 specifically^2^ http://racket-lang.org[Racket]. Before that,
 Prolog.
 
-It has always seemed natural to me that if I wanted to search
-my source code for a particular _structure_ I could. `grep`,
+It has always seemed natural to me that, if I wanted to search
+my source code for a particular _structure_, I could. `grep`,
 of course is the first point of call; but for interesting stuff
-the source is there in a *data* structure. I still needed to
-write fancy code walkers, but never a parser. And never a parser
-that cared whether it was dealing with a particular token such as
-`if` -- unless it really wanted to care.
+the source was always there in a *data* structure.
 
-Then Java I'm working on enormous project with tens of thousands of lines of
-code. *This* is where you really want to understand your code. But
-it lies in text source. You can parse it with JavaParser (Hokime does
+To do anything fancy, I still needed to write the fanciness into
+code walkers and the like (even then the code walkers did nothing
+more than a recursive descent), but never a parser. And certainly
+never a parser that cared whether it was dealing with a particular
+token such as `if` -- unless it really wanted to care.
+
+Then I started working on a huge project in Java. An enormous project
+with tens of thousands of lines of code. Now *this* is where you really
+want to understand your code and have its structure at your fingertips.
+
+But it lies in text source. You could parse it with JavaParser (Hokime does
 just that, to be fair)... but there are approximately 100 different
-classes representing the clause types.
+classes representing the clause types, so even with the AST represented
+in a Java object, your stuck with a bunch of complexity.
 
-Back to...
+Let's go back to the "pattern" encapsulated in the utility.
+If I left an annotation in it -- as below -- I could hint to a tool that
+it should look for all instances of this pattern and replace it with
+a function call. (In fact, I realise that putting the annotation actually
+_limits_ this activity to just this method. It might be a lot of unnecessary
+work to do this with all methods!)
+
+If I had my way, I'd like to say:
+
+. I'll annotate this as a pattern we're looking for
+. Walk the code, unifying this pattern whenever we see it
+. Report, or even rewrite this pattern
 
 .Utils.java
 [source,java]
 ----
-@HokimePattern <1>
+@HokimePattern
 public <T, R> List<R> mapValuesToList(Collection<T> collection, Function<T, R> f) {
     return collection.stream()
         .map(f)
         .collect(Collectors.toList());
 }
 ----
-<1> Hint that we'll be looking for this in a search
+
+It's easy to see that the method's parameters can be
+replaced with unification variables. In Hokime EDN,
+I'll use the `core.unify` question mark prefix.
 
 becomes
 .Utils.hokime
@@ -96,7 +119,7 @@ becomes
 ----
 (method mapValuesToList {:@ (HokimePattern) :type int :generics {T Object} {R Object}}
         ((collection {:type (Collection T)}) (f {:type (Function T R)}))
-    (return (.. <1>
+    (return (.. // <1>
              collection
              (stream)
              (map f)
@@ -108,24 +131,20 @@ becomes
 ;; Establish that this is equivalent to:
 ((Utils. mapValuesToList) ?1 ?2)
 
-;; And unify
-;; The above could be done almost entirely mechanically.
-;; (The annotation is only there to limit the search space).
-
-;; Manual rewriting (for a different kind of unification could
-;; expressions such as:
-(.. ?1 (stream) (map ?2) ?streamOps ... (collect (Collectors. toList)))
-;; equivalent
-((Utils. mapValuesToList2) ?1 ?2 (lambda (s) (.. s ?streamOps ...)))
-;; this is certainly something that Racket pattern matching should be able to handle!
+;; And unify!
 ----
 <1> Method calling syntaxes borrowed from Clojure
 
-If I had my way, I'd like to say:
+The above could be done almost entirely mechanically. If it were
+easy to write syntax trees (and rewrite existing trees). We could
+rewrite the above for a more sophisticated form of unification/pattern
+matching (like Racket's):
 
-. I'll annotate this as a pattern we're looking for
-. Walk the code, unifying this pattern whenever we see it
-. Report, or even rewrite this pattern.
+[source,edn]
+(.. ?1 (stream) (map ?2) ?streamOps ... (collect (Collectors. toList)))
+;; should be rewritten to:
+((Utils. mapValuesToList2) ?1 ?2 (lambda (s) (.. s ?streamOps ...)))
+----
 
 == What is this project?
 
@@ -138,10 +157,10 @@ This project is to realise the vision above, by:
    way for querying of million-line projects would not go amiss
 
 Note that, unless we write _supporting_ tools, unification
-can rewriting to a unifiable expression are both well within the
-capabilities of a data-processing language such as Clojure (or
-Java 🤷); so getting a syntax that makes this easy is of paramount
-importance.
+and rewriting to a unifiable expression are both well within the
+capabilities of a "`data-processing`" language such as Clojure (or
+even Java 🤷); so getting a syntax that makes this easy is of
+paramount importance.
 
 == What is this project not?
 
@@ -170,7 +189,14 @@ Hokime reluctantly fails to discourage such behaviour.
 Except, that it allows you to find it so much easier.
 So you can put it to bed once and for all.
 
+=== Opinionated
+A language like Clojure is unbelievably opinionated on all sorts of issues.
+
+Hokime brings only one opinion to the table: code is data and should be
+simply comprehensible. Except for that, Hokime has no opinions.
+
 === A macro language
-Again, Hokime will not provide macros. But pipelines or contributions may
-wish to do some kind of macro expansion. If this is the case, then we may
-want to standardise here.
+Again, Hokime will not provide macros (because Java doesn't have a syntax
+for that). But pipelines or contributions may wish to do some kind of macro
+expansion (do whatever the heck you want, it's just data!). If this is the
+case, then we may want to standardise here.
