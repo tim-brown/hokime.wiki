@@ -1,0 +1,104 @@
+= Three Types of Parsed Structures
+
+*WIP:* This document is subject to change as the syntax is refined.
+This is especially true of the Canonical and Simplified syntaxes, since
+the JavaParser (and to an extent Raw) representations are out of our hands.
+
+There are ~three~ four levels through which Java is represented in Hokime.
+
+== 0. JavaParser Node Objects
+Hokime uses *JavaParser* to parse Java. There are around 100 classes representing
+terminals and non-terminals in the Java language. They all have very Javaey names
+like `ClassOrInterfaceDeclaration`. These objects carry the source text (or can at
+least reproduce the source text) as well as source locations and other lexical
+goodness. They are mined for their content; and carried in Clojure *metadata* for
+as long as is possible.
+
+However, they are not serialised (the natural serialisation would be the source text).
+
+If you are interested in using JavaParser objects and API, use them directly. Maybe
+use them with the help of Raw representation. But remember, even with Raw, they might
+be transient.
+
+== 1. Raw Node Representation
+Raw representation is the first stage that Hokime undergoes to simplify the syntax
+tree. It reflects the JavaParser object hierarchy. Not only does it have JavaParser
+in its metadata, but it also has it as the second element of the object. Raw
+representation is built by recursively descending the JavaParser tree.
+
+A Raw Node is a sequence:
+
+metadata:: metadata includes the key: `:node` with the current JavaParser node (the node)
+index 0:: the first value is a keyword built from the node's simple class name
+index 1:: the node (again). This distinguishes a raw object from a non-raw object
+index 2...:: the node's children
+
+[source,edn]
+----
+^{:node OBJECT} (:ClassOrInterfaceDeclaration OBJECT children...)
+----
+
+== 2. Canonical Node Representation
+Canonical representation is the first iteration of simplifying the Raw object.
+
+It is also the representation most appropriate for manipulation by machine.
+
+It provides the following:
+
+simplified naming:: going from `(:ClassOrInterfaceDefinition ...(something with class in it))` to `class`
+child pruning:L a package name is a chain of nodes `net.timb.hokime` -> `net.timb` -> `net`.
+ This is how it's defined in the JLS. But I don't believe it's of any real use to us.
+ These would be replaced with a `(:simple-name net.timb.hokime)`.
+ And quite often, if that's going to be the main name of an entity,
+ the `(:simple-name ...)` will also be pruned
+child aggregation:: When order isn't important, sets of `imports`, `methods`,
+ `fields` etc. are aggregated into keys in the node's map. It's convenient to
+ find them there. This leaves the `rest` children as either unhandled child
+ nodes or block commands that are to be executed/treated in order
+
+A Canonical Node is:
+
+metadata:: the metadata of the raw node it was derived from. Probably including the JavaParser node
+index 0:: the simplified syntax name
+index 1:: a *map* containing
+  `:node` (optional)::: the JavaParser node
+  `:methods`, `fields` etc. (optional)::: children grouped by kind
+  `:children`::: the children list (mapped to Canonical representation) from the Raw representation
+index 2...:: unhandled children or block children (Canonical representation)
+
+A node is Canonical if and only if all of the `:children`, grouped children, and tail children are Canonical.
+
+== 3. Simple Representation
+*WIP:* I'm pretty sure that on first iteration, I'll get this wrong.
+Simple representation will need to evolve. I expect it to iterate between
+being too complex to write, and being too simple to project back to
+Canonical. Consider both of these when defining the notation
+
+Simple representation is designed to be written an manipulated by hand.
+It is simpler in that:
+
+|===
+| Feature | Simple representation | Canonical representation
+
+| Tail return values don't have to be wrapped in `(return ...)` if the method has a non-`void` type `(return ...)` is still needed to return control from the method in a non-tail position.
+| `x`
+| `(return x)`
+
+| `..` for method chaining
+| `(.. o (method0 args0 ...) ...)`
+| `(. (. o method0 args0...) method1 args1 ...)`
+
+| Simpler types using colon
+| `(: int)`, `(: Object)`
+| `{:type int}`, `{:type Object}`
+
+| Simpler types: _generic_
+| `(: Map K (: V (: Comparable V)))`
+| `{:type Map :generics ({:type K} {:type V :extends {:type Comparable :generics ({:type V})}})}`
+
+| Simpler type declaration: _variable_
+| `(id modifiers-list? canonical-type)` or `(id modifiers-list? simple-type)`
+| ...
+
+|===
+
