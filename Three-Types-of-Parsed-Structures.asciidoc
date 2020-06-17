@@ -4,7 +4,7 @@
 This is especially true of the Canonical and Simplified syntaxes, since
 the JavaParser (and to an extent Raw) representations are out of our hands.
 
-There are ~three~ four levels through which Java is represented in Hokime.
+There are [line-through]#three# four levels through which Java is represented in Hokime.
 
 == 0. JavaParser Node Objects
 Hokime uses *JavaParser* to parse Java. There are around 100 classes representing
@@ -46,7 +46,7 @@ It is also the representation most appropriate for manipulation by machine.
 It provides the following:
 
 simplified naming:: going from `(:ClassOrInterfaceDefinition ...(something with class in it))` to `class`
-child pruning:L a package name is a chain of nodes `net.timb.hokime` -> `net.timb` -> `net`.
+child pruning:: a package name is a chain of nodes `net.timb.hokime` -> `net.timb` -> `net`.
  This is how it's defined in the JLS. But I don't believe it's of any real use to us.
  These would be replaced with a `(:simple-name net.timb.hokime)`.
  And quite often, if that's going to be the main name of an entity,
@@ -63,7 +63,7 @@ index 0:: the simplified syntax name
 index 1:: a *map* containing
   `:node` (optional)::: the JavaParser node
   `:methods`, `fields` etc. (optional)::: children grouped by kind
-  `:children`::: the children list (mapped to Canonical representation) from the Raw representation
+  `:children`::: the full children list (mapped to Canonical representation) from the Raw representation
 index 2...:: unhandled children or block children (Canonical representation)
 
 A node is Canonical if and only if all of the `:children`, grouped children, and tail children are Canonical.
@@ -101,4 +101,3 @@ It is simpler in that:
 | ...
 
 |===
-
