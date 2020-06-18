@@ -1,0 +1,30 @@
+= Code is Data, Data is Code
+
+It's an old Lisp adage, that code and data are intertwined -- indistinguishable from each other. **Hokime** does nothing to contradict that. In fact, I'm trying to create a "language", that at the end of evaluation will result in a canonical representation of a Java algorithm.
+
+But we can get there by several means.
+
+== Data is Code, Literally
+
+**Hokime** canonical structures represent a Java AST. Granted that won't run immediately. We have to go through the hoops of compile and load onto a JVM; but once we're canonical we don't need to touch it any further.
+
+So the canonical literal:
+```edn
+'(method {:binding :static} (: fibb int) ((: n int))
+   (?: (== n 0) 0 (+ (call fibb (- n 1)) (call fibb (- n 2)))))
+```
+Will render to:
+```java
+static int fibb(int n) {
+    return (n == 0) ? 0 : fibb(n - 1) + fibb (n - 2);
+    }
+```
+which can be compiled with `javac`
+
+But how we get to that canonical representation could be anyhow... all the above are values. However, we might have a set of functions; e.g. `hokime/static` which can change a non-static to a static method. This is in a separate namespace -- nay domain -- to the `:static` you see in the literal.
+
+```clojure
+(defn static [(m attrs & rest)] (apply list m (assoc attrs :binding :static) rest))
+```
+
+I think this means that raw values will always be quoted, and functions on these will not (I mean, that's kinda how a Lisp program words, anyway. Isn't it?)
